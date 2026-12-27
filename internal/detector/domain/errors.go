@@ -14,4 +14,8 @@ var (
 	// ErrInvalidConfig indicates a detector or adapter configuration parameter
 	// is outside its valid bounds.
 	ErrInvalidConfig = errors.New("invalid detector config")
+
+	// ErrModelNotReady indicates scoring was requested for a service whose
+	// anomaly model has not been initialized yet.
+	ErrModelNotReady = errors.New("anomaly model not ready")
 )
