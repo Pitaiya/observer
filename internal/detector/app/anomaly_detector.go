@@ -91,10 +91,17 @@ func (d *AnomalyDetector) Evaluate(sample domain.Sample) (domain.Result, error) 
 			return d.handleRecoveryLocked(sample, state, baseResult, true)
 		}
 		d.rotator.SetAnomalyActive(sample.ServiceID, false)
-		if _, err := d.rotator.RecordNormal(sample); err != nil {
+		state.seenSamples++
+		// Accumulate baseline samples before creating the scorer so the
+		// initial model is never trained on a 1-point window (where
+		// maxDepth=0 and normFactor=0 permanently blind IsolationForest).
+		if state.seenSamples < d.cfg.WarmupSize {
+			if err := d.store.Push(sample); err != nil {
+				return domain.Result{}, err
+			}
+		} else if _, err := d.rotator.RecordNormal(sample); err != nil {
 			return domain.Result{}, err
 		}
-		state.seenSamples++
 		baseResult.State = domain.AlertStateNormal
 		return baseResult, nil
 	}
