@@ -1,0 +1,6 @@
+schema_version: 1
+id: observer
+kind: service
+purpose: Client-side anomaly detector in pure Go using passive Kubernetes signals and an incremental Isolation Forest
+stack:
+  - go
