@@ -8,8 +8,11 @@ import (
 	"github.com/Pitaiya/observer/internal/detector/ports"
 )
 
-// Compile-time check that IsolationForest implements ports.AnomalyScorer.
-var _ ports.AnomalyScorer = (*IsolationForest)(nil)
+// Compile-time checks that IsolationForest implements the scorer ports.
+var (
+	_ ports.AnomalyScorer  = (*IsolationForest)(nil)
+	_ ports.RotatingScorer = (*IsolationForest)(nil)
+)
 
 // IsolationForest is a pure-Go ensemble of IsolationTree instances that scores
 // 4-dimensional feature vectors in [0, 1].
@@ -20,6 +23,7 @@ var _ ports.AnomalyScorer = (*IsolationForest)(nil)
 //   - close to 0.0: dense inlier (deep average path length).
 type IsolationForest struct {
 	trees         []*IsolationTree
+	nextReplace   int
 	subsampleSize int
 	numTrees      int
 	maxDepth      int
@@ -87,4 +91,29 @@ func (f *IsolationForest) AnomalyScore(point [domain.NumFeatures]float64) (float
 	}
 	avgPathLength := totalPathLength / float64(len(f.trees))
 	return f.math.AnomalyScore(avgPathLength, f.normFactor), nil
+}
+
+// RotateOldest replaces the batchSize oldest trees in FIFO order using fresh
+// subsamples drawn from data. It keeps maxDepth consistent with the ensemble so
+// path lengths remain comparable across old and newly rotated trees.
+func (f *IsolationForest) RotateOldest(data [][domain.NumFeatures]float64, batchSize int) error {
+	if batchSize <= 0 || batchSize > len(f.trees) {
+		return fmt.Errorf("%w: rotation batch_size must be in [1, %d]", domain.ErrInvalidConfig, len(f.trees))
+	}
+	if len(data) == 0 {
+		return domain.ErrEmptyWindow
+	}
+	for i, point := range data {
+		if err := f.math.ValidateFeatureVector(point); err != nil {
+			return fmt.Errorf("data[%d]: %w", i, err)
+		}
+	}
+
+	psi := min(f.subsampleSize, len(data))
+	for range batchSize {
+		sample := f.math.DrawSubsample(data, psi, f.rng)
+		f.trees[f.nextReplace] = BuildIsolationTree(sample, f.maxDepth, f.rng, f.math)
+		f.nextReplace = (f.nextReplace + 1) % len(f.trees)
+	}
+	return nil
 }
